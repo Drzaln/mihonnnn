@@ -101,7 +101,9 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
     )
 
     private fun sidePaddingFor(page: SimpleLongStripSettings.Page): Int {
-        val landscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val configuration = activity.resources.configuration
+        val landscape = configuration.screenWidthDp > configuration.screenHeightDp ||
+            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         return if (landscape) page.sidePaddingLandscape else page.sidePadding
     }
 
