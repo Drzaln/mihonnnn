@@ -341,7 +341,7 @@ data object SettingsReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SliderPreference(
                     preference = readerPreferences.webtoonSidePaddingLandscape,
                     valueRange = ReaderPreferences.let {
-                        it.WEBTOON_PADDING_MIN..it.WEBTOON_PADDING_MAX
+                        it.WEBTOON_PADDING_MIN..it.WEBTOON_PADDING_LANDSCAPE_MAX
                     },
                     title = stringResource(MR.strings.pref_webtoon_side_padding_landscape),
                     valueText = { numberFormat.format(it / 100f) },

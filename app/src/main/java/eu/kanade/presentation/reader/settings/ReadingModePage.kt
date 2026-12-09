@@ -171,7 +171,7 @@ private fun ColumnScope.WebtoonViewerSettings(viewModel: ReaderSettingsViewModel
     val webtoonSidePaddingLandscape by viewModel.preferences.webtoonSidePaddingLandscape.collectAsState()
     SliderItem(
         value = webtoonSidePaddingLandscape,
-        valueRange = ReaderPreferences.let { it.WEBTOON_PADDING_MIN..it.WEBTOON_PADDING_MAX },
+        valueRange = ReaderPreferences.let { it.WEBTOON_PADDING_MIN..it.WEBTOON_PADDING_LANDSCAPE_MAX },
         label = stringResource(MR.strings.pref_webtoon_side_padding_landscape),
         valueString = numberFormat.format(webtoonSidePaddingLandscape / 100f),
         onChange = {

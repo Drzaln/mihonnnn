@@ -415,6 +415,7 @@ class ReaderPreferences(
     companion object {
         const val WEBTOON_PADDING_MIN = 0
         const val WEBTOON_PADDING_MAX = 25
+        const val WEBTOON_PADDING_LANDSCAPE_MAX = 90
         const val WEBTOON_PADDING_LANDSCAPE_DEFAULT = 10
 
         const val MILLI_CONVERSION = 100
