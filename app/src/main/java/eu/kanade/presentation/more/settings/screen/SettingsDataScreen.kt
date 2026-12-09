@@ -50,6 +50,7 @@ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.SyncService
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.launchOrToast
@@ -284,8 +285,11 @@ data object SettingsDataScreen : SearchableSettings {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         val syncManager = remember { context.appGraph.syncManager }
+        val syncPreferences = remember { context.appGraph.syncPreferences }
         var syncKey by remember { mutableStateOf(syncManager.syncKey()) }
+        var peerAddress by remember { mutableStateOf(syncPreferences.peerAddress.get()) }
         var showKeyDialog by remember { mutableStateOf(false) }
+        var showPeerDialog by remember { mutableStateOf(false) }
 
         val exportLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -335,6 +339,17 @@ data object SettingsDataScreen : SearchableSettings {
             )
         }
 
+        if (showPeerDialog) {
+            SyncPeerDialog(
+                currentAddress = peerAddress,
+                onSave = { address ->
+                    syncPreferences.peerAddress.set(address)
+                    peerAddress = address
+                },
+                onDismiss = { showPeerDialog = false },
+            )
+        }
+
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.label_sync),
             preferenceItems = listOf(
@@ -346,6 +361,44 @@ data object SettingsDataScreen : SearchableSettings {
                         stringResource(MR.strings.sync_key_set)
                     },
                     onClick = { showKeyDialog = true },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.sync_peer),
+                    subtitle = peerAddress.ifBlank { stringResource(MR.strings.sync_peer_not_set) },
+                    visible = syncKey != null,
+                    onClick = { showPeerDialog = true },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.sync_now),
+                    subtitle = stringResource(MR.strings.sync_now_summary),
+                    visible = syncKey != null && peerAddress.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val count = syncManager.syncWithPeer()
+                                context.toast(context.stringResource(MR.strings.sync_imported, count))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                logcat(LogPriority.ERROR, e)
+                                context.toast(MR.strings.sync_peer_unreachable)
+                            }
+                        }
+                    },
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = syncPreferences.foregroundService,
+                    title = stringResource(MR.strings.sync_background),
+                    subtitle = stringResource(MR.strings.sync_background_summary),
+                    visible = syncKey != null,
+                    onValueChanged = { enabled ->
+                        if (enabled) {
+                            SyncService.start(context)
+                        } else {
+                            SyncService.stop(context)
+                        }
+                        true
+                    },
                 ),
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.sync_export),
@@ -446,6 +499,50 @@ data object SettingsDataScreen : SearchableSettings {
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(MR.strings.action_close))
                     }
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun SyncPeerDialog(
+        currentAddress: String,
+        onSave: (String) -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        var address by remember { mutableStateOf(currentAddress) }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(MR.strings.sync_peer)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(MR.strings.sync_peer_explanation))
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = address.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onSave(trimmed)
+                            onDismiss()
+                        }
+                    },
+                    enabled = address.isNotBlank(),
+                ) {
+                    Text(stringResource(MR.strings.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(MR.strings.action_cancel))
                 }
             },
         )

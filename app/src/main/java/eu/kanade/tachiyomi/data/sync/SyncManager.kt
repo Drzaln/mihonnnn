@@ -6,6 +6,7 @@ import android.os.Build
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -31,6 +32,8 @@ import tachiyomi.domain.manga.repository.MangaRepository
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +59,7 @@ class SyncManager(
 ) {
 
     private val mutex = Mutex()
+    private val peerMutex = Mutex()
 
     fun syncKey(): String? = preferences.syncKey.get().takeIf { it.isNotBlank() }
 
@@ -83,6 +87,75 @@ class SyncManager(
 
     suspend fun export(uri: Uri): Int = withContext(Dispatchers.IO) {
         withContext(NonCancellable) {
+            val payload = buildPayload()
+            context.contentResolver.openOutputStream(uri)
+                ?.use { it.write(payload.bytes) }
+                ?: error("Could not open the sync file")
+            payload.recordCount
+        }
+    }
+
+    suspend fun import(uri: Uri): Int = withContext(Dispatchers.IO) {
+        withContext(NonCancellable) {
+            val encrypted = context.contentResolver.openInputStream(uri)
+                ?.use { it.readBytes() }
+                ?: error("Could not open the sync file")
+            require(encrypted.size <= MAX_PACK_BYTES) { "Sync file is too large" }
+            mergePayload(encrypted)
+        }
+    }
+
+    /**
+     * Sends this device's pack to the configured peer and merges the reply, so both sides end up with each other's
+     * changes in one connection.
+     */
+    suspend fun syncWithPeer(): Int = withContext(Dispatchers.IO) {
+        withContext(NonCancellable) {
+            peerMutex.withLock {
+                val (host, port) = parsePeerAddress(preferences.peerAddress.get())
+                    ?: error("No sync peer configured")
+                val local = buildPayload()
+
+                val reply = Socket().use { socket ->
+                    socket.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MILLIS)
+                    socket.soTimeout = READ_TIMEOUT_MILLIS
+                    SyncWire.write(socket, local.bytes)
+                    SyncWire.read(socket)
+                }
+                mergePayload(reply)
+            }
+        }
+    }
+
+    /**
+     * Best-effort sync when the app comes to the foreground. The foreground service only listens, so the device that
+     * opens first starts the exchange.
+     */
+    suspend fun autoSyncOnLaunch(): Int? {
+        if (!preferences.foregroundService.get()) return null
+        if (syncKey() == null || preferences.peerAddress.get().isBlank()) return null
+        return try {
+            syncWithPeer()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.DEBUG, e) { "Sync peer unavailable" }
+            null
+        }
+    }
+
+    internal suspend fun respondToPeer(request: ByteArray): ByteArray {
+        mergePayload(request)
+        return buildPayload().bytes
+    }
+
+    internal data class SyncPayload(
+        val bytes: ByteArray,
+        val recordCount: Int,
+    )
+
+    private suspend fun buildPayload(): SyncPayload = withContext(Dispatchers.IO) {
+        withContext(NonCancellable) {
             mutex.withLock {
                 val key = syncKey() ?: error("No sync key")
                 val state = loadState()
@@ -98,18 +171,19 @@ class SyncManager(
                     mangas = snapshot.mangaInfos,
                     chapters = snapshot.chapterInfos,
                 )
-                writePack(uri, pack, key)
+                val bytes = encodePack(pack, key)
                 saveState(state.copy(records = records, lastTimestamp = clock.value))
-                records.count { it.value != null }
+                SyncPayload(bytes, records.count { it.value != null })
             }
         }
     }
 
-    suspend fun import(uri: Uri): Int = withContext(Dispatchers.IO) {
+    private suspend fun mergePayload(encrypted: ByteArray): Int = withContext(Dispatchers.IO) {
         withContext(NonCancellable) {
             mutex.withLock {
+                require(encrypted.size <= MAX_PACK_BYTES) { "Sync payload is too large" }
                 val key = syncKey() ?: error("No sync key")
-                val pack = readPack(uri, key)
+                val pack = decodePack(encrypted, key)
                 require(pack.version <= SYNC_PACK_VERSION) { "Sync file is from a newer version" }
 
                 val state = loadState()
@@ -176,27 +250,34 @@ class SyncManager(
         }
     }
 
-    private fun writePack(uri: Uri, pack: SyncPack, key: String) {
+    private fun encodePack(pack: SyncPack, key: String): ByteArray {
         val payload = json.encodeToString(pack).toByteArray()
         val compressed = ByteArrayOutputStream().use { bytes ->
             GZIPOutputStream(bytes).use { gzip -> gzip.write(payload) }
             bytes.toByteArray()
         }
-        val encrypted = SyncCrypto.encrypt(compressed, key)
-        context.contentResolver.openOutputStream(uri)
-            ?.use { it.write(encrypted) }
-            ?: error("Could not open the sync file")
+        return SyncCrypto.encrypt(compressed, key)
     }
 
-    private fun readPack(uri: Uri, key: String): SyncPack {
-        val encrypted = context.contentResolver.openInputStream(uri)
-            ?.use { it.readBytes() }
-            ?: error("Could not open the sync file")
-        require(encrypted.size <= MAX_PACK_BYTES) { "Sync file is too large" }
-
+    private fun decodePack(encrypted: ByteArray, key: String): SyncPack {
         val compressed = SyncCrypto.decrypt(encrypted, key)
         val payload = GZIPInputStream(ByteArrayInputStream(compressed)).use { it.readBytes() }
         return json.decodeFromString<SyncPack>(payload.decodeToString())
+    }
+
+    private fun parsePeerAddress(value: String): Pair<String, Int>? {
+        val cleaned = value.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .trimEnd('/')
+        if (cleaned.isBlank()) return null
+
+        val separator = cleaned.lastIndexOf(':')
+        if (separator > 0 && cleaned.indexOf(':') == separator) {
+            val port = cleaned.substring(separator + 1).toIntOrNull()
+            if (port != null) return cleaned.substring(0, separator) to port
+        }
+        return cleaned to SyncWire.DEFAULT_PORT
     }
 
     private suspend fun buildSnapshot(stateRecords: List<SyncRecord>): Snapshot {
@@ -752,6 +833,8 @@ class SyncManager(
 
     companion object {
         private const val MAX_PACK_BYTES = 64 * 1024 * 1024
+        private const val CONNECT_TIMEOUT_MILLIS = 5_000
+        private const val READ_TIMEOUT_MILLIS = 30_000
 
         const val MIN_SYNC_KEY_LENGTH = 16
 
