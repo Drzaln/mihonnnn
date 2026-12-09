@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MultiChoiceSegmentedButtonRow
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.hippo.unifile.UniFile
 import eu.kanade.presentation.more.settings.Preference
@@ -46,7 +49,9 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreateWorker
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.launchOrToast
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
@@ -105,6 +110,7 @@ data object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
 
             getBackupAndRestoreGroup(backupPreferences = backupPreferences),
+            getSyncGroup(),
             getDataGroup(),
             getExportGroup(),
         )
@@ -270,6 +276,178 @@ data object SettingsDataScreen : SearchableSettings {
                         stringResource(MR.strings.last_auto_backup_info, relativeTimeSpanString(lastAutoBackup)),
                 ),
             ),
+        )
+    }
+
+    @Composable
+    private fun getSyncGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val syncManager = remember { context.appGraph.syncManager }
+        var syncKey by remember { mutableStateOf(syncManager.syncKey()) }
+        var showKeyDialog by remember { mutableStateOf(false) }
+
+        val exportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                try {
+                    val count = syncManager.export(uri)
+                    context.toast(context.stringResource(MR.strings.sync_exported, count))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e)
+                    context.toast(MR.strings.sync_failed)
+                }
+            }
+        }
+
+        val importLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                try {
+                    val count = syncManager.import(uri)
+                    context.toast(context.stringResource(MR.strings.sync_imported, count))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e)
+                    context.toast(MR.strings.sync_failed)
+                }
+            }
+        }
+
+        if (showKeyDialog) {
+            SyncKeyDialog(
+                currentKey = syncKey,
+                onUseKey = { key ->
+                    syncManager.setSyncKey(key)
+                    syncKey = syncManager.syncKey()
+                },
+                onCreateKey = {
+                    syncManager.createSyncKey().also { syncKey = it }
+                },
+                onDismiss = { showKeyDialog = false },
+            )
+        }
+
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.label_sync),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.sync_key),
+                    subtitle = if (syncKey == null) {
+                        stringResource(MR.strings.sync_key_not_set)
+                    } else {
+                        stringResource(MR.strings.sync_key_set)
+                    },
+                    onClick = { showKeyDialog = true },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.sync_export),
+                    subtitle = stringResource(MR.strings.sync_export_summary),
+                    visible = syncKey != null,
+                    onClick = { exportLauncher.launchOrToast(context, syncManager.suggestedFilename()) },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.sync_import),
+                    subtitle = stringResource(MR.strings.sync_import_summary),
+                    visible = syncKey != null,
+                    onClick = { importLauncher.launchOrToast(context, arrayOf("application/octet-stream", "*/*")) },
+                ),
+                Preference.PreferenceItem.InfoPreference(
+                    stringResource(MR.strings.sync_file_hint),
+                ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun SyncKeyDialog(
+        currentKey: String?,
+        onUseKey: (String) -> Unit,
+        onCreateKey: () -> String,
+        onDismiss: () -> Unit,
+    ) {
+        val context = LocalContext.current
+        var key by remember { mutableStateOf(currentKey) }
+        var input by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(MR.strings.label_sync)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(MR.strings.sync_key_explanation))
+                    if (key == null) {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            label = { Text(stringResource(MR.strings.sync_enter_key)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = key.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(
+                            onClick = {
+                                key = null
+                                input = ""
+                            },
+                        ) {
+                            Text(stringResource(MR.strings.sync_change_key))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (key == null) {
+                    TextButton(
+                        onClick = {
+                            val trimmed = input.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onUseKey(trimmed)
+                                key = trimmed
+                            }
+                        },
+                        enabled = input.trim().length >= SyncManager.MIN_SYNC_KEY_LENGTH,
+                    ) {
+                        Text(stringResource(MR.strings.sync_use_key))
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            context.copyToClipboard(
+                                context.stringResource(MR.strings.sync_key),
+                                key.orEmpty(),
+                            )
+                        },
+                    ) {
+                        Text(stringResource(MR.strings.copy))
+                    }
+                }
+            },
+            dismissButton = {
+                if (key == null) {
+                    TextButton(onClick = { key = onCreateKey() }) {
+                        Text(stringResource(MR.strings.sync_create_key))
+                    }
+                } else {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(MR.strings.action_close))
+                    }
+                }
+            },
         )
     }
 
