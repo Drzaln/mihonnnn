@@ -100,6 +100,11 @@ class ReaderPreferences(
 
     val webtoonSidePadding: Preference<Int> = preferenceStore.getInt("webtoon_side_padding", WEBTOON_PADDING_MIN)
 
+    val webtoonSidePaddingLandscape: Preference<Int> = preferenceStore.getInt(
+        "webtoon_side_padding_landscape",
+        WEBTOON_PADDING_MIN,
+    )
+
     val readerHideThreshold: Preference<ReaderHideThreshold> = preferenceStore.getEnum(
         "reader_hide_threshold",
         ReaderHideThreshold.LOW,

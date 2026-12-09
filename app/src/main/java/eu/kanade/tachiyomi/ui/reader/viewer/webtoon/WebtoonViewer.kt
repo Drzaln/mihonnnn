@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webtoon
 
+import android.content.res.Configuration
 import android.graphics.ColorFilter
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -99,8 +100,13 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         readerPreferences.readerHideThreshold.get().threshold,
     )
 
+    private fun sidePaddingFor(page: SimpleLongStripSettings.Page): Int {
+        val landscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (landscape) page.sidePaddingLandscape else page.sidePadding
+    }
+
     init {
-        recycler.sidePaddingPercent = simpleLongStrip.page.sidePadding
+        recycler.sidePaddingPercent = sidePaddingFor(simpleLongStrip.page)
         recycler.setItemViewCacheSize(RECYCLER_VIEW_CACHE_SIZE)
         recycler.isVisible = false // Don't let the recycler layout yet
         recycler.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
@@ -161,7 +167,7 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         }
         settingsViewModel.simpleLongStrip.collectChanges(scope) { old, new ->
             if (old != null && old.page != new.page) {
-                recycler.sidePaddingPercent = new.page.sidePadding
+                recycler.sidePaddingPercent = sidePaddingFor(new.page)
                 refreshAdapter()
             }
             if (old?.doubleTapZoom != new.doubleTapZoom) {

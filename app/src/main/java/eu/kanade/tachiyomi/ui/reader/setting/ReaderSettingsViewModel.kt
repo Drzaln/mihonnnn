@@ -174,6 +174,7 @@ class ReaderSettingsViewModel(
      */
     val simpleLongStrip = settings(
         preferences.webtoonSidePadding,
+        preferences.webtoonSidePaddingLandscape,
         preferences.dualPageSplitWebtoon,
         preferences.dualPageInvertWebtoon,
         preferences.dualPageRotateToFitWebtoon,
@@ -185,6 +186,7 @@ class ReaderSettingsViewModel(
         SimpleLongStripSettings(
             page = SimpleLongStripSettings.Page(
                 sidePadding = webtoonSidePadding.get(),
+                sidePaddingLandscape = webtoonSidePaddingLandscape.get(),
                 dualPageSplit = dualPageSplitWebtoon.get(),
                 dualPageInvert = dualPageInvertWebtoon.get(),
                 dualPageRotateToFit = dualPageRotateToFitWebtoon.get(),

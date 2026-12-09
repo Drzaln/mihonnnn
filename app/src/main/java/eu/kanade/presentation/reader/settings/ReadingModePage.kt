@@ -168,6 +168,18 @@ private fun ColumnScope.WebtoonViewerSettings(viewModel: ReaderSettingsViewModel
         pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
     )
 
+    val webtoonSidePaddingLandscape by viewModel.preferences.webtoonSidePaddingLandscape.collectAsState()
+    SliderItem(
+        value = webtoonSidePaddingLandscape,
+        valueRange = ReaderPreferences.let { it.WEBTOON_PADDING_MIN..it.WEBTOON_PADDING_MAX },
+        label = stringResource(MR.strings.pref_webtoon_side_padding_landscape),
+        valueString = numberFormat.format(webtoonSidePaddingLandscape / 100f),
+        onChange = {
+            viewModel.preferences.webtoonSidePaddingLandscape.set(it)
+        },
+        pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    )
+
     CheckboxItem(
         label = stringResource(MR.strings.pref_crop_borders),
         pref = viewModel.preferences.cropBordersWebtoon,
