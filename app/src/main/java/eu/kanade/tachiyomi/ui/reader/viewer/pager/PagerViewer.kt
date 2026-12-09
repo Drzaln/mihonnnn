@@ -28,7 +28,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPosition
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
-import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelPaging
+import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelInput
 import eu.kanade.tachiyomi.ui.reader.viewer.position
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -182,7 +182,16 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         }
         AndroidView(
             factory = { context -> DisallowInterceptBarrier(context).apply { addView(pager) } },
-            modifier = modifier.mouseWheelPaging(this),
+            modifier = modifier.mouseWheelInput(this),
+        )
+    }
+
+    override fun zoomBy(factor: Float, focus: Offset) {
+        val holder = (tracker.currentPage as? ReaderPage)?.let(::getPageHolder) ?: return
+        holder.zoomBy(
+            factor = factor,
+            x = focus.x + pager.scrollX - holder.left,
+            y = focus.y + pager.scrollY - holder.top,
         )
     }
 
@@ -247,11 +256,6 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      * Whether pages run right to left, so moving forward goes left.
      */
     protected open val isReversed = false
-
-    /**
-     * Number of pages (including chapter transitions) currently held by the adapter.
-     */
-    protected val adapterItemCount: Int get() = adapter.count
 
     override fun moveForward() = if (isReversed) moveLeft() else moveRight()
 

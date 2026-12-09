@@ -20,12 +20,12 @@ import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
-import eu.kanade.tachiyomi.ui.reader.viewer.AutoScroll
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.LongStripSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
+import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelInput
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import mihon.app.di.appGraph
@@ -98,11 +98,6 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         webtoonItems,
         readerPreferences.readerHideThreshold.get().threshold,
     )
-
-    /**
-     * Fractional pixels carried over between auto-scroll frames, so slow speeds stay smooth.
-     */
-    private var autoScrollRemainder = 0f
 
     init {
         recycler.sidePaddingPercent = simpleLongStrip.page.sidePadding
@@ -198,7 +193,25 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
             pageColorFilter = pageFilter
             pageViews.forEach { it.pageColorFilter = pageFilter }
         }
-        AndroidView(factory = { frame }, modifier = modifier)
+        AndroidView(
+            factory = { frame },
+            modifier = modifier.mouseWheelInput(this),
+        )
+    }
+
+    // The pinch's own step, which zooms around the centre rather than the focus
+    override fun zoomBy(factor: Float, focus: Offset) = recycler.onScale(factor)
+
+    override val isScrollable = true
+
+    /** The fraction of a pixel [scrollBy] couldn't scroll yet, as the recycler only scrolls whole ones. */
+    private var scrollRemainder = 0f
+
+    override fun scrollBy(distance: Float) {
+        scrollRemainder += distance
+        val pixels = scrollRemainder.toInt()
+        scrollRemainder -= pixels
+        recycler.scrollBy(0, pixels)
     }
 
     /**
@@ -263,34 +276,6 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
         } else {
             recycler.scrollBy(0, scrollDistance)
         }
-    }
-
-    override val supportsAutoScroll: Boolean get() = true
-
-    override fun onAutoScrollStarted() {
-        autoScrollRemainder = 0f
-        recycler.stopScroll()
-    }
-
-    override fun onAutoScrollFrame(elapsedMillis: Long, speedPercent: Int): Boolean {
-        if (!recycler.canScrollVertically(1)) {
-            val lastIndex = layoutManager.findLastEndVisibleItemPosition()
-            val lastItem = adapter.items.getOrNull(lastIndex)
-            // Only the absence of a next chapter means the document truly ends here.
-            if (lastItem is ChapterTransition.Next && lastItem.to == null) {
-                return false
-            }
-        }
-
-        val density = activity.resources.displayMetrics.density
-        val speed = speedPercent.coerceIn(AutoScroll.MIN_SPEED, AutoScroll.MAX_SPEED) / 100f
-        autoScrollRemainder += speed * AutoScroll.MAX_DP_PER_SECOND * density * (elapsedMillis / 1000f)
-        val delta = autoScrollRemainder.toInt()
-        if (delta != 0) {
-            autoScrollRemainder -= delta
-            recycler.scrollBy(0, delta)
-        }
-        return true
     }
 
     /**

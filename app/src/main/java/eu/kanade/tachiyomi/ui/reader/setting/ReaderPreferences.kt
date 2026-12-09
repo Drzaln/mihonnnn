@@ -115,8 +115,6 @@ class ReaderPreferences(
 
     val webtoonDisableZoomOut: Preference<Boolean> = preferenceStore.getBoolean("webtoon_disable_zoom_out", false)
 
-    val autoScrollSpeed: Preference<Int> = preferenceStore.getInt("pref_auto_scroll_speed", 20)
-
     val promptSourceReaction: Preference<Boolean> = preferenceStore.getBoolean("pref_source_reaction_prompt", false)
 
     val sourceReactionSkippedMangaIds: Preference<Set<String>> = preferenceStore.getStringSet(
@@ -212,6 +210,10 @@ class ReaderPreferences(
         "reader_navigation_overlay_on_start",
         false,
     )
+
+    val autoScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_auto_scroll", false)
+
+    val autoScrollInterval: Preference<Int> = preferenceStore.getInt("pref_reader_auto_scroll_interval", 8)
 
     // endregion
 
@@ -410,6 +412,8 @@ class ReaderPreferences(
         const val WEBTOON_PADDING_MAX = 25
 
         const val MILLI_CONVERSION = 100
+
+        val AUTO_SCROLL_INTERVALS = 1..30
 
         val TapZones = listOf(
             MR.strings.label_default,

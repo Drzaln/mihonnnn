@@ -8,8 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
-import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import mihon.icons.custommaterialsymbols.CustomMaterialSymbols
@@ -28,9 +26,6 @@ fun ReaderBottomBar(
     onClickOrientation: () -> Unit,
     cropEnabled: Boolean,
     onClickCropBorder: () -> Unit,
-    autoScrollAvailable: Boolean = false,
-    autoScrolling: Boolean = false,
-    onToggleAutoScroll: () -> Unit = {},
     onClickSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -59,17 +54,6 @@ fun ReaderBottomBar(
                 imageVector = if (cropEnabled) MaterialSymbols.Rounded.Crop else CustomMaterialSymbols.Rounded.CropOff,
                 contentDescription = stringResource(MR.strings.pref_crop_borders),
             )
-        }
-
-        if (autoScrollAvailable) {
-            IconButton(onClick = onToggleAutoScroll) {
-                Icon(
-                    painter = painterResource(
-                        if (autoScrolling) R.drawable.ic_pause_24dp else R.drawable.ic_play_arrow_24dp,
-                    ),
-                    contentDescription = stringResource(MR.strings.action_auto_scroll),
-                )
-            }
         }
 
         IconButton(onClick = onClickSettings) {
