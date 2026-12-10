@@ -74,7 +74,9 @@ class HyperOsPenEngine(private val context: Context) : ServiceConnection {
     /** The slide this key event represents, if it came from the pen rather than another input device. */
     fun slideOf(event: KeyEvent): Slide? {
         if (!registered) return null
-        if (event.source and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0) return null
+        val device = InputDevice.getDevice(event.deviceId)
+        Log.d(TAG, "Key ${event.keyCode} from ${device?.name}, source ${event.source}")
+        if (!isFromPen(device)) return null
         return when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_9 -> Slide.UP
             KeyEvent.KEYCODE_BUTTON_10 -> Slide.DOWN
@@ -85,8 +87,9 @@ class HyperOsPenEngine(private val context: Context) : ServiceConnection {
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         if (!bound) return
         service = binder
+        val version = Settings.System.getString(context.contentResolver, VERSION_SETTING)
+        Log.i(TAG, "Connected to the pen engine, version $version")
         registered = runCatching {
-            val version = Settings.System.getString(context.contentResolver, VERSION_SETTING)
             if (version == ENGINE_VERSION_WITH_PACKAGE) {
                 check(
                     call(binder, REGISTER_PACKAGE) {
@@ -104,11 +107,22 @@ class HyperOsPenEngine(private val context: Context) : ServiceConnection {
         }.onFailure {
             Log.w(TAG, "Pen engine registration failed", it)
         }.getOrDefault(false)
+        Log.i(TAG, "Pen gestures enabled: $registered")
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
         service = null
         registered = false
+    }
+
+    /**
+     * The pen's own input devices also report gamepad capabilities, so name them rather than trust that flag, and
+     * let through events injected without a device.
+     */
+    private fun isFromPen(device: InputDevice?): Boolean {
+        if (device == null) return true
+        val name = device.name.lowercase()
+        return "pen" in name || "stylus" in name || !device.supportsSource(InputDevice.SOURCE_GAMEPAD)
     }
 
     private fun call(binder: IBinder, code: Int, args: Parcel.() -> Unit): Int {

@@ -131,6 +131,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.collectAsState
 import kotlin.time.Duration.Companion.seconds
+import android.view.KeyEvent as AndroidKeyEvent
 
 class ReaderActivity : BaseActivity() {
 
@@ -500,6 +501,27 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
+    /**
+     * Turns or scrolls pages on a slide from the pen. HyperOS sends it as a key event from a gamepad-like device,
+     * so it is taken here rather than by the Compose key handler.
+     */
+    override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
+        val slide = penEngine.slideOf(event)
+        if (slide == null) return super.dispatchKeyEvent(event)
+        if (
+            event.action == AndroidKeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            !viewModel.state.value.menuVisible
+        ) {
+            isAutoScrolling = false
+            when (slide) {
+                HyperOsPenEngine.Slide.UP -> viewer?.moveForward()
+                HyperOsPenEngine.Slide.DOWN -> viewer?.moveBackward()
+            }
+        }
+        return true
+    }
+
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
         assistUrl?.let { outContent.webUri = it.toUri() }
@@ -615,50 +637,44 @@ class ReaderActivity : BaseActivity() {
         val viewer = viewer ?: return false
         val navigation = settingsViewModel.navigation.value ?: return false
         val isUp = event.type == KeyEventType.KeyUp
-        val penSlide = penEngine.slideOf(event.nativeKeyEvent)
-        if (penSlide != null && viewModel.state.value.menuVisible) return false
-        val action = when {
-            penSlide == HyperOsPenEngine.Slide.UP -> Action.FORWARD
-            penSlide == HyperOsPenEngine.Slide.DOWN -> Action.BACKWARD
-            else -> when (event.key) {
-                Key.VolumeDown, Key.VolumeUp -> {
-                    val general = settingsViewModel.general.value
-                    if (!general.volumeKeysEnabled || viewModel.state.value.menuVisible) return false
-                    if ((event.key == Key.VolumeDown) != general.volumeKeysInverted) Action.FORWARD else Action.BACKWARD
-                }
-                Key.DirectionRight -> if (event.isCtrlPressed) {
-                    Action.FORWARD
-                } else {
-                    navigation.actionOf(
-                        NavigationRegion.RIGHT,
-                    )
-                }
-                Key.DirectionLeft -> if (event.isCtrlPressed) {
-                    Action.BACKWARD
-                } else {
-                    navigation.actionOf(
-                        NavigationRegion.LEFT,
-                    )
-                }
-                Key.DirectionDown, Key.PageDown -> Action.FORWARD
-                Key.DirectionUp, Key.PageUp -> Action.BACKWARD
-                Key.Menu -> Action.MENU
-                Key.N -> {
-                    if (isUp) {
-                        isAutoScrolling = false
-                        loadNextChapter()
-                    }
-                    return true
-                }
-                Key.P -> {
-                    if (isUp) {
-                        isAutoScrolling = false
-                        loadPreviousChapter()
-                    }
-                    return true
-                }
-                else -> return false
+        val action = when (event.key) {
+            Key.VolumeDown, Key.VolumeUp -> {
+                val general = settingsViewModel.general.value
+                if (!general.volumeKeysEnabled || viewModel.state.value.menuVisible) return false
+                if ((event.key == Key.VolumeDown) != general.volumeKeysInverted) Action.FORWARD else Action.BACKWARD
             }
+            Key.DirectionRight -> if (event.isCtrlPressed) {
+                Action.FORWARD
+            } else {
+                navigation.actionOf(
+                    NavigationRegion.RIGHT,
+                )
+            }
+            Key.DirectionLeft -> if (event.isCtrlPressed) {
+                Action.BACKWARD
+            } else {
+                navigation.actionOf(
+                    NavigationRegion.LEFT,
+                )
+            }
+            Key.DirectionDown, Key.PageDown -> Action.FORWARD
+            Key.DirectionUp, Key.PageUp -> Action.BACKWARD
+            Key.Menu -> Action.MENU
+            Key.N -> {
+                if (isUp) {
+                    isAutoScrolling = false
+                    loadNextChapter()
+                }
+                return true
+            }
+            Key.P -> {
+                if (isUp) {
+                    isAutoScrolling = false
+                    loadPreviousChapter()
+                }
+                return true
+            }
+            else -> return false
         }
         val scrolls = easing != null && viewer.isScrollable
         val scrollsSmoothly = scrolls && settingsViewModel.general.value.usePageTransitions
