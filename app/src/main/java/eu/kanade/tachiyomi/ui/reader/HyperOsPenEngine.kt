@@ -74,9 +74,7 @@ class HyperOsPenEngine(private val context: Context) : ServiceConnection {
     /** The slide this key event represents, if it came from the pen rather than another input device. */
     fun slideOf(event: KeyEvent): Slide? {
         if (!registered) return null
-        val device = InputDevice.getDevice(event.deviceId)
-        Log.d(TAG, "Key ${event.keyCode} from ${device?.name}, source ${event.source}")
-        if (!isFromPen(device)) return null
+        if (!isFromPen(InputDevice.getDevice(event.deviceId))) return null
         return when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_9 -> Slide.UP
             KeyEvent.KEYCODE_BUTTON_10 -> Slide.DOWN
@@ -88,7 +86,6 @@ class HyperOsPenEngine(private val context: Context) : ServiceConnection {
         if (!bound) return
         service = binder
         val version = Settings.System.getString(context.contentResolver, VERSION_SETTING)
-        Log.i(TAG, "Connected to the pen engine, version $version")
         registered = runCatching {
             if (version == ENGINE_VERSION_WITH_PACKAGE) {
                 check(
@@ -107,7 +104,6 @@ class HyperOsPenEngine(private val context: Context) : ServiceConnection {
         }.onFailure {
             Log.w(TAG, "Pen engine registration failed", it)
         }.getOrDefault(false)
-        Log.i(TAG, "Pen gestures enabled: $registered")
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
