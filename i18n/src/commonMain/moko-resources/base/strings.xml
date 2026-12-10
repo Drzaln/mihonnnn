@@ -40,6 +40,9 @@
     <string name="sync_use_key">Use this key</string>
     <string name="sync_create_key">Create a key</string>
     <string name="sync_change_key">Use a different key</string>
+    <string name="sync_scan_qr">Scan QR code</string>
+    <string name="sync_scan_prompt">Scan the other device\'s sync key</string>
+    <string name="sync_qr_invalid">Not a Mihon sync key</string>
     <string name="sync_export">Export sync file</string>
     <string name="sync_export_summary">Library, read progress, history, categories and notes</string>
     <string name="sync_import">Import sync file</string>

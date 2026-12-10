@@ -277,6 +277,9 @@ dependencies {
 
     implementation(libs.webgpuviewer)
 
+    // QR codes for the sync key
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
     // UI libraries
     implementation(libs.material)
     implementation(libs.photoView)
