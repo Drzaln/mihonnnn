@@ -160,6 +160,7 @@ class ReaderActivity : BaseActivity() {
     private var readingModeToast: Toast? = null
     private val displayRefreshHost by lazy { DisplayRefreshHost(readerPreferences) }
     private val navigationOverlayState = ReaderNavigationOverlayState()
+    private val penEngine by lazy { HyperOsPenEngine(this) }
 
     private val windowInsetsController by lazy { WindowInsetsControllerCompat(window, window.decorView) }
 
@@ -473,6 +474,7 @@ class ReaderActivity : BaseActivity() {
     override fun onPause() {
         viewModel.saveHistory()
         isAutoScrolling = false
+        penEngine.stop()
         super.onPause()
     }
 
@@ -484,6 +486,7 @@ class ReaderActivity : BaseActivity() {
         super.onResume()
         viewModel.restartReadTimer()
         setMenuVisibility(viewModel.state.value.menuVisible)
+        penEngine.start()
     }
 
     /**
@@ -612,44 +615,50 @@ class ReaderActivity : BaseActivity() {
         val viewer = viewer ?: return false
         val navigation = settingsViewModel.navigation.value ?: return false
         val isUp = event.type == KeyEventType.KeyUp
-        val action = when (event.key) {
-            Key.VolumeDown, Key.VolumeUp -> {
-                val general = settingsViewModel.general.value
-                if (!general.volumeKeysEnabled || viewModel.state.value.menuVisible) return false
-                if ((event.key == Key.VolumeDown) != general.volumeKeysInverted) Action.FORWARD else Action.BACKWARD
-            }
-            Key.DirectionRight -> if (event.isCtrlPressed) {
-                Action.FORWARD
-            } else {
-                navigation.actionOf(
-                    NavigationRegion.RIGHT,
-                )
-            }
-            Key.DirectionLeft -> if (event.isCtrlPressed) {
-                Action.BACKWARD
-            } else {
-                navigation.actionOf(
-                    NavigationRegion.LEFT,
-                )
-            }
-            Key.DirectionDown, Key.PageDown -> Action.FORWARD
-            Key.DirectionUp, Key.PageUp -> Action.BACKWARD
-            Key.Menu -> Action.MENU
-            Key.N -> {
-                if (isUp) {
-                    isAutoScrolling = false
-                    loadNextChapter()
+        val penSlide = penEngine.slideOf(event.nativeKeyEvent)
+        if (penSlide != null && viewModel.state.value.menuVisible) return false
+        val action = when {
+            penSlide == HyperOsPenEngine.Slide.UP -> Action.FORWARD
+            penSlide == HyperOsPenEngine.Slide.DOWN -> Action.BACKWARD
+            else -> when (event.key) {
+                Key.VolumeDown, Key.VolumeUp -> {
+                    val general = settingsViewModel.general.value
+                    if (!general.volumeKeysEnabled || viewModel.state.value.menuVisible) return false
+                    if ((event.key == Key.VolumeDown) != general.volumeKeysInverted) Action.FORWARD else Action.BACKWARD
                 }
-                return true
-            }
-            Key.P -> {
-                if (isUp) {
-                    isAutoScrolling = false
-                    loadPreviousChapter()
+                Key.DirectionRight -> if (event.isCtrlPressed) {
+                    Action.FORWARD
+                } else {
+                    navigation.actionOf(
+                        NavigationRegion.RIGHT,
+                    )
                 }
-                return true
+                Key.DirectionLeft -> if (event.isCtrlPressed) {
+                    Action.BACKWARD
+                } else {
+                    navigation.actionOf(
+                        NavigationRegion.LEFT,
+                    )
+                }
+                Key.DirectionDown, Key.PageDown -> Action.FORWARD
+                Key.DirectionUp, Key.PageUp -> Action.BACKWARD
+                Key.Menu -> Action.MENU
+                Key.N -> {
+                    if (isUp) {
+                        isAutoScrolling = false
+                        loadNextChapter()
+                    }
+                    return true
+                }
+                Key.P -> {
+                    if (isUp) {
+                        isAutoScrolling = false
+                        loadPreviousChapter()
+                    }
+                    return true
+                }
+                else -> return false
             }
-            else -> return false
         }
         val scrolls = easing != null && viewer.isScrollable
         val scrollsSmoothly = scrolls && settingsViewModel.general.value.usePageTransitions
