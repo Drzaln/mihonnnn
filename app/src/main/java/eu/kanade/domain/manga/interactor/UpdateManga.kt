@@ -1,6 +1,7 @@
 package eu.kanade.domain.manga.interactor
 
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.sync.SyncManager
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -15,6 +16,7 @@ import kotlin.time.Instant
 class UpdateManga(
     private val mangaRepository: MangaRepository,
     private val fetchInterval: FetchInterval,
+    private val syncManager: SyncManager,
 ) {
 
     @IgnorableReturnValue
@@ -68,10 +70,26 @@ class UpdateManga(
 
     @IgnorableReturnValue
     suspend fun awaitUpdateFavorite(mangaId: Long, favorite: Boolean): Boolean {
-        val update = when (favorite) {
-            true -> MangaUpdate(mangaId) { favoriteAt = Clock.System.now() }
-            false -> MangaUpdate(mangaId) { favoriteAt = null }
+        return updateFavorite(listOf(mangaId), favorite)
+    }
+
+    @IgnorableReturnValue
+    suspend fun awaitUpdateFavorites(mangaIds: List<Long>, favorite: Boolean): Boolean {
+        return updateFavorite(mangaIds, favorite)
+    }
+
+    private suspend fun updateFavorite(mangaIds: List<Long>, favorite: Boolean): Boolean {
+        if (mangaIds.isEmpty()) return true
+        val newFavoriteAt = if (favorite) Clock.System.now() else null
+        val updates = mangaIds.map { mangaId ->
+            MangaUpdate(mangaId) { favoriteAt = newFavoriteAt }
         }
-        return mangaRepository.update(update)
+        val updated = if (updates.size == 1) {
+            mangaRepository.update(updates.single())
+        } else {
+            mangaRepository.updateAll(updates)
+        }
+        if (updated) syncManager.scheduleAutoSync()
+        return updated
     }
 }

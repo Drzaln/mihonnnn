@@ -33,6 +33,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Scroll or turn pages on their own in the reader, at a set speed, from controls in the reader menu (Settings → Reader → Auto scroll) ([@Guzmazow](https://github.com/Guzmazow), [@AntsyLich](https://github.com/AntsyLich)) ([#2291](https://github.com/mihonapp/mihon/pull/2291))
 - Allow excluding chapters with no scanlator listed, shown as "Unknown" in the scanlator filter ([@AntsyLich](https://github.com/AntsyLich))
 - Sync the library, read progress, history and categories between devices with an encrypted file or directly over Tailscale or the local network, without a server
+- Update the other device right after you add or remove a title from your library
 - Add a separate side padding for long strip in landscape
 - Add a QR code to share the sync key, and scan it on the other device
 - Scroll or turn reader pages by sliding on a Xiaomi Focus Pen Pro

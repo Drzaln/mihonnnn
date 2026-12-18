@@ -68,7 +68,6 @@ import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
-import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracksPerManga
@@ -566,13 +565,9 @@ class LibraryViewModel(
     fun removeMangas(mangas: List<Manga>, deleteFromLibrary: Boolean, deleteChapters: Boolean) {
         appScope.launch {
             if (deleteFromLibrary) {
-                val toDelete = mangas.map {
-                    it.removeCovers(coverCache)
-                    MangaUpdate(it.id) {
-                        favoriteAt = null
-                    }
-                }
-                updateManga.awaitAll(toDelete)
+                val mangaIds = mangas.map { it.id }
+                mangas.forEach { it.removeCovers(coverCache) }
+                updateManga.awaitUpdateFavorites(mangaIds, favorite = false)
             }
 
             if (deleteChapters) {

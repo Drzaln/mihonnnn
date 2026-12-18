@@ -7,8 +7,12 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -16,6 +20,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
+import mihon.core.metro.AppCoroutineScope
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.model.NewCategory
@@ -56,10 +61,12 @@ class SyncManager(
     private val chapterRepository: ChapterRepository,
     private val historyRepository: HistoryRepository,
     private val categoryRepository: CategoryRepository,
+    @AppCoroutineScope private val scope: CoroutineScope,
 ) {
 
     private val mutex = Mutex()
     private val peerMutex = Mutex()
+    private var scheduledSyncJob: Job? = null
 
     fun syncKey(): String? = preferences.syncKey.get().takeIf { it.isNotBlank() }
 
@@ -128,12 +135,30 @@ class SyncManager(
     }
 
     /**
+     * Schedules a sync after local edits settle, so a quick series of changes goes out in one exchange.
+     */
+    @Synchronized
+    fun scheduleAutoSync() {
+        if (!canAutoSync()) return
+        scheduledSyncJob?.cancel()
+        scheduledSyncJob = scope.launch {
+            delay(AUTO_SYNC_DEBOUNCE_MILLIS)
+            autoSyncOnLaunch()
+        }
+    }
+
+    private fun canAutoSync(): Boolean {
+        return preferences.foregroundService.get() &&
+            syncKey() != null &&
+            preferences.peerAddress.get().isNotBlank()
+    }
+
+    /**
      * Best-effort sync when the app comes to the foreground. The foreground service only listens, so the device that
      * opens first starts the exchange.
      */
     suspend fun autoSyncOnLaunch(): Int? {
-        if (!preferences.foregroundService.get()) return null
-        if (syncKey() == null || preferences.peerAddress.get().isBlank()) return null
+        if (!canAutoSync()) return null
         return try {
             syncWithPeer()
         } catch (e: CancellationException) {
@@ -835,6 +860,7 @@ class SyncManager(
         private const val MAX_PACK_BYTES = 64 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MILLIS = 5_000
         private const val READ_TIMEOUT_MILLIS = 30_000
+        private const val AUTO_SYNC_DEBOUNCE_MILLIS = 1_000L
 
         const val MIN_SYNC_KEY_LENGTH = 16
 
