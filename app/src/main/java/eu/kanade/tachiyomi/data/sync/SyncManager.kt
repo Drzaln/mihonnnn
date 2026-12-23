@@ -174,7 +174,7 @@ class SyncManager(
                 synchronized(deferredSyncLock) {
                     scheduledSyncJob = null
                 }
-                attemptAutoSync()
+                val _ = attemptAutoSync()
             }
         }
     }
@@ -231,7 +231,7 @@ class SyncManager(
                 synchronized(deferredSyncLock) {
                     retrySyncJob = null
                 }
-                attemptAutoSync()
+                val _ = attemptAutoSync()
             }
         }
     }
@@ -255,7 +255,7 @@ class SyncManager(
     }
 
     internal suspend fun respondToPeer(request: ByteArray): ByteArray {
-        mergePayload(request)
+        val _ = mergePayload(request)
         return buildPayload().bytes
     }
 
@@ -675,8 +675,8 @@ class SyncManager(
                     mangaId = manga.id,
                     url = info.url,
                     name = info.name,
-                    chapterNumber = info.chapterNumber,
-                    scanlator = info.scanlator,
+                    number = info.chapterNumber.takeIf { it >= 0 }?.toString() ?: Chapter.NAN,
+                    scanlators = listOfNotNull(info.scanlator),
                     sourceOrder = info.sourceOrder,
                 )
             }
