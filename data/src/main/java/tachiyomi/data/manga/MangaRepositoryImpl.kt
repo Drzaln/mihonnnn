@@ -25,6 +25,7 @@ import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.sync.service.SyncChangeNotifier
 import kotlin.time.Clock
 
 @Inject
@@ -32,6 +33,7 @@ import kotlin.time.Clock
 @ContributesBinding(AppScope::class)
 class MangaRepositoryImpl(
     private val database: Database,
+    private val syncChangeNotifier: SyncChangeNotifier,
 ) : MangaRepository {
 
     override suspend fun getMangaById(id: Long): Manga {
@@ -126,6 +128,7 @@ class MangaRepositoryImpl(
 
     override suspend fun deleteNonLibraryManga(sourceIds: List<Long>, keepReadManga: Boolean) {
         database.mangaQueries.deleteNonLibraryManga(sourceIds, keepReadManga.toLong())
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
@@ -135,6 +138,7 @@ class MangaRepositoryImpl(
                 database.manga_categoryQueries.insert(mangaId = mangaId, categoryId = categoryId)
             }
         }
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun getExcludedScanlators(mangaId: Long): Set<String> {
@@ -159,6 +163,7 @@ class MangaRepositoryImpl(
     }
 
     override suspend fun setExcludedScanlators(mangaId: Long, excludedScanlators: Set<String>) {
+        var changed = false
         database.transaction {
             val current = database.excluded_scanlatorQueries
                 .getExcludedScanlatorsByMangaId(mangaId)
@@ -166,18 +171,22 @@ class MangaRepositoryImpl(
                 .toSet()
             excludedScanlators.minus(current).forEach { scanlator ->
                 database.excluded_scanlatorQueries.insert(mangaId, scanlator)
+                changed = true
             }
             val toRemove = current.minus(excludedScanlators)
             // An empty delete still tells every chapter query to run again
             if (toRemove.isNotEmpty()) {
                 database.excluded_scanlatorQueries.remove(mangaId, toRemove)
+                changed = true
             }
         }
+        if (changed) syncChangeNotifier.notifyChange()
     }
 
     override suspend fun update(update: MangaUpdate): Boolean {
         return try {
             partialUpdate(update)
+            if (update.changesSyncState()) syncChangeNotifier.notifyChange()
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
@@ -188,6 +197,7 @@ class MangaRepositoryImpl(
     override suspend fun updateAll(mangaUpdates: List<MangaUpdate>): Boolean {
         return try {
             partialUpdate(*mangaUpdates.toTypedArray())
+            if (mangaUpdates.any { it.changesSyncState() }) syncChangeNotifier.notifyChange()
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
@@ -249,6 +259,13 @@ class MangaRepositoryImpl(
             logcat(LogPriority.ERROR, e)
             false
         }
+    }
+
+    private fun MangaUpdate.changesSyncState(): Boolean {
+        return isSet(MangaUpdate::favoriteAt) ||
+            isSet(MangaUpdate::notes) ||
+            isSet(MangaUpdate::viewerFlags) ||
+            isSet(MangaUpdate::chapterFlags)
     }
 
     private suspend fun partialUpdate(vararg mangaUpdates: MangaUpdate) {

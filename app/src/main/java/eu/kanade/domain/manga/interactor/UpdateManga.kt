@@ -1,7 +1,6 @@
 package eu.kanade.domain.manga.interactor
 
 import dev.zacsweers.metro.Inject
-import eu.kanade.tachiyomi.data.sync.SyncManager
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -16,7 +15,6 @@ import kotlin.time.Instant
 class UpdateManga(
     private val mangaRepository: MangaRepository,
     private val fetchInterval: FetchInterval,
-    private val syncManager: SyncManager,
 ) {
 
     @IgnorableReturnValue
@@ -84,12 +82,10 @@ class UpdateManga(
         val updates = mangaIds.map { mangaId ->
             MangaUpdate(mangaId) { favoriteAt = newFavoriteAt }
         }
-        val updated = if (updates.size == 1) {
+        return if (updates.size == 1) {
             mangaRepository.update(updates.single())
         } else {
             mangaRepository.updateAll(updates)
         }
-        if (updated) syncManager.scheduleAutoSync()
-        return updated
     }
 }

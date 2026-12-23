@@ -262,6 +262,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped(this)
+        if (syncPreferences.foregroundService.get() && syncManager.syncKey() != null) {
+            scope.launch { syncManager.autoSyncOnBackground() }
+        }
     }
 
     override fun getPackageName(): String {

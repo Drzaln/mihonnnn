@@ -17,6 +17,7 @@ import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
 import tachiyomi.domain.chapter.model.ChapterSummary
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.sync.service.SyncChangeNotifier
 import kotlin.time.Instant
 
 @Inject
@@ -24,14 +25,17 @@ import kotlin.time.Instant
 @ContributesBinding(AppScope::class)
 class ChapterRepositoryImpl(
     private val database: Database,
+    private val syncChangeNotifier: SyncChangeNotifier,
 ) : ChapterRepository {
 
     override suspend fun update(chapterUpdate: ChapterUpdate) {
         partialUpdate(chapterUpdate)
+        if (chapterUpdate.changesSyncState()) syncChangeNotifier.notifyChange()
     }
 
     override suspend fun updateAll(chapterUpdates: List<ChapterUpdate>) {
         partialUpdate(*chapterUpdates.toTypedArray())
+        if (chapterUpdates.any { it.changesSyncState() }) syncChangeNotifier.notifyChange()
     }
 
     override suspend fun updateFromRemote(
@@ -87,6 +91,12 @@ class ChapterRepositoryImpl(
             }
             stored
         }
+    }
+
+    private fun ChapterUpdate.changesSyncState(): Boolean {
+        return isSet(ChapterUpdate::read) ||
+            isSet(ChapterUpdate::bookmark) ||
+            isSet(ChapterUpdate::lastPageRead)
     }
 
     private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {

@@ -34,9 +34,11 @@ import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.sync.service.SyncChangeNotifier
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.text.SimpleDateFormat
@@ -61,12 +63,20 @@ class SyncManager(
     private val chapterRepository: ChapterRepository,
     private val historyRepository: HistoryRepository,
     private val categoryRepository: CategoryRepository,
+    private val syncChangeNotifier: SyncChangeNotifier,
     @AppCoroutineScope private val scope: CoroutineScope,
 ) {
 
     private val mutex = Mutex()
     private val peerMutex = Mutex()
+    private val deferredSyncLock = Any()
     private var scheduledSyncJob: Job? = null
+    private var retrySyncJob: Job? = null
+    private var retryDelayMillis = INITIAL_RETRY_DELAY_MILLIS
+
+    init {
+        syncChangeNotifier.setListener { scheduleAutoSync() }
+    }
 
     fun syncKey(): String? = preferences.syncKey.get().takeIf { it.isNotBlank() }
 
@@ -135,15 +145,37 @@ class SyncManager(
     }
 
     /**
+     * Manual sync that clears pending deferred attempts and schedules a retry if the peer is unreachable.
+     */
+    suspend fun syncNow(): Int {
+        clearDeferredSyncs()
+        return try {
+            val count = syncWithPeer()
+            resetRetry()
+            count
+        } catch (e: IOException) {
+            scheduleRetry()
+            throw e
+        }
+    }
+
+    /**
      * Schedules a sync after local edits settle, so a quick series of changes goes out in one exchange.
      */
-    @Synchronized
     fun scheduleAutoSync() {
         if (!canAutoSync()) return
-        scheduledSyncJob?.cancel()
-        scheduledSyncJob = scope.launch {
-            delay(AUTO_SYNC_DEBOUNCE_MILLIS)
-            autoSyncOnLaunch()
+        synchronized(deferredSyncLock) {
+            scheduledSyncJob?.cancel()
+            retrySyncJob?.cancel()
+            retrySyncJob = null
+            retryDelayMillis = INITIAL_RETRY_DELAY_MILLIS
+            scheduledSyncJob = scope.launch {
+                delay(AUTO_SYNC_DEBOUNCE_MILLIS)
+                synchronized(deferredSyncLock) {
+                    scheduledSyncJob = null
+                }
+                attemptAutoSync()
+            }
         }
     }
 
@@ -158,14 +190,67 @@ class SyncManager(
      * opens first starts the exchange.
      */
     suspend fun autoSyncOnLaunch(): Int? {
+        clearDeferredSyncs()
+        return attemptAutoSync()
+    }
+
+    /**
+     * Best-effort sync when the app leaves the foreground, before Android may reclaim its process.
+     */
+    suspend fun autoSyncOnBackground(): Int? {
+        clearDeferredSyncs()
+        return attemptAutoSync()
+    }
+
+    private suspend fun attemptAutoSync(): Int? {
         if (!canAutoSync()) return null
         return try {
-            syncWithPeer()
+            val count = syncWithPeer()
+            resetRetry()
+            count
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             logcat(LogPriority.DEBUG, e) { "Sync peer unavailable" }
+            scheduleRetry()
             null
+        } catch (e: Exception) {
+            logcat(LogPriority.DEBUG, e) { "Sync failed" }
+            null
+        }
+    }
+
+    private fun scheduleRetry() {
+        if (!canAutoSync()) return
+        synchronized(deferredSyncLock) {
+            if (retrySyncJob != null) return
+            val delayMillis = retryDelayMillis
+            retryDelayMillis = (retryDelayMillis * 2).coerceAtMost(MAX_RETRY_DELAY_MILLIS)
+            retrySyncJob = scope.launch {
+                delay(delayMillis)
+                synchronized(deferredSyncLock) {
+                    retrySyncJob = null
+                }
+                attemptAutoSync()
+            }
+        }
+    }
+
+    private fun resetRetry() {
+        synchronized(deferredSyncLock) {
+            retrySyncJob?.cancel()
+            retrySyncJob = null
+            retryDelayMillis = INITIAL_RETRY_DELAY_MILLIS
+        }
+    }
+
+    private fun clearDeferredSyncs() {
+        synchronized(deferredSyncLock) {
+            scheduledSyncJob?.cancel()
+            scheduledSyncJob = null
+            retrySyncJob?.cancel()
+            retrySyncJob = null
+            retryDelayMillis = INITIAL_RETRY_DELAY_MILLIS
         }
     }
 
@@ -232,7 +317,9 @@ class SyncManager(
                     records = localRecords.values.toList(),
                     lastTimestamp = clock.value,
                 )
-                val applied = applyWinners(winners, pack)
+                val applied = syncChangeNotifier.withoutNotifying {
+                    applyWinners(winners, pack)
+                }
                 saveState(mergedState)
                 applied
             }
@@ -861,6 +948,8 @@ class SyncManager(
         private const val CONNECT_TIMEOUT_MILLIS = 5_000
         private const val READ_TIMEOUT_MILLIS = 30_000
         private const val AUTO_SYNC_DEBOUNCE_MILLIS = 1_000L
+        private const val INITIAL_RETRY_DELAY_MILLIS = 2_000L
+        private const val MAX_RETRY_DELAY_MILLIS = 60_000L
 
         const val MIN_SYNC_KEY_LENGTH = 16
 

@@ -385,7 +385,7 @@ data object SettingsDataScreen : SearchableSettings {
                     onClick = {
                         scope.launch {
                             try {
-                                val count = syncManager.syncWithPeer()
+                                val count = syncManager.syncNow()
                                 context.toast(context.stringResource(MR.strings.sync_imported, count))
                             } catch (e: CancellationException) {
                                 throw e

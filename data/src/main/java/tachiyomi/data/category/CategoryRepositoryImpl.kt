@@ -12,12 +12,14 @@ import tachiyomi.data.subscribeToList
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.model.NewCategory
 import tachiyomi.domain.category.repository.CategoryRepository
+import tachiyomi.domain.sync.service.SyncChangeNotifier
 
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 class CategoryRepositoryImpl(
     private val database: Database,
+    private val syncChangeNotifier: SyncChangeNotifier,
 ) : CategoryRepository {
 
     override suspend fun get(id: Long): Category? {
@@ -61,24 +63,32 @@ class CategoryRepositoryImpl(
 
     override suspend fun insert(category: NewCategory) {
         database.categoryQueries.insert(name = category.name, flags = category.flags)
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun insertAll(categories: List<NewCategory>) {
+        if (categories.isEmpty()) return
         database.transaction {
-            categories.forEach { insert(it) }
+            categories.forEach {
+                database.categoryQueries.insert(name = it.name, flags = it.flags)
+            }
         }
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun updateName(categoryId: Long, name: String) {
         database.categoryQueries.updateName(name = name, id = categoryId)
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun updateFlags(categoryId: Long, flags: Long) {
         database.categoryQueries.updateFlags(flags = flags, id = categoryId)
+        if (categoryId > 0) syncChangeNotifier.notifyChange()
     }
 
     override suspend fun updateAllFlags(flags: Long) {
         database.categoryQueries.updateAllFlags(flags = flags)
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun updateAllOrders(orderedIds: List<Long>) {
@@ -92,10 +102,12 @@ class CategoryRepositoryImpl(
                 database.categoryQueries.updateOrder(order = index.toLong(), id = categoryId)
             }
         }
+        syncChangeNotifier.notifyChange()
     }
 
     override suspend fun delete(categoryId: Long) {
         database.categoryQueries.delete(id = categoryId)
+        syncChangeNotifier.notifyChange()
     }
 
     private fun mapCategory(

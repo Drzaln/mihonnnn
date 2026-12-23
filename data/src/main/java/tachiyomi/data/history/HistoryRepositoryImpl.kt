@@ -16,12 +16,14 @@ import tachiyomi.domain.history.model.History
 import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.history.repository.HistoryRepository
+import tachiyomi.domain.sync.service.SyncChangeNotifier
 
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 class HistoryRepositoryImpl(
     private val database: Database,
+    private val syncChangeNotifier: SyncChangeNotifier,
 ) : HistoryRepository {
 
     override fun getHistory(query: String): Flow<List<HistoryWithRelations>> {
@@ -60,6 +62,7 @@ class HistoryRepositoryImpl(
     override suspend fun resetHistory(historyId: Long) {
         try {
             database.historyQueries.resetHistoryById(historyId)
+            syncChangeNotifier.notifyChange()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -68,6 +71,7 @@ class HistoryRepositoryImpl(
     override suspend fun resetHistoryByMangaId(mangaId: Long) {
         try {
             database.historyQueries.resetHistoryByMangaId(mangaId)
+            syncChangeNotifier.notifyChange()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }
@@ -76,6 +80,7 @@ class HistoryRepositoryImpl(
     override suspend fun deleteAllHistory(): Boolean {
         return try {
             database.historyQueries.removeAllHistory()
+            syncChangeNotifier.notifyChange()
             true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
@@ -94,6 +99,7 @@ class HistoryRepositoryImpl(
                 readAt = historyUpdate.readAt,
                 readDuration = historyUpdate.sessionReadDuration,
             )
+            syncChangeNotifier.notifyChange()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, throwable = e)
         }

@@ -19,6 +19,7 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.sync.service.SyncChangeNotifier
 import tachiyomi.domain.track.model.Track
 import tachiyomi.domain.track.repository.TrackRepository
 import kotlin.math.max
@@ -32,16 +33,21 @@ class RestoreRepositoryImpl(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     private val trackRepository: TrackRepository,
+    private val syncChangeNotifier: SyncChangeNotifier,
 ) : RestoreRepository {
 
     override suspend fun restoreManga(entries: List<RestoredManga>, update: suspend (Manga) -> MangaUpdate) {
-        database.transaction {
-            entries.forEach { entry ->
-                // A cancelled restore stops between entries and rolls the whole batch back
-                currentCoroutineContext().ensureActive()
-                val _ = mangaRepository.update(update(restore(entry)))
+        if (entries.isEmpty()) return
+        syncChangeNotifier.withoutNotifying {
+            database.transaction {
+                entries.forEach { entry ->
+                    // A cancelled restore stops between entries and rolls the whole batch back
+                    currentCoroutineContext().ensureActive()
+                    val _ = mangaRepository.update(update(restore(entry)))
+                }
             }
         }
+        syncChangeNotifier.notifyChange()
     }
 
     private suspend fun restore(entry: RestoredManga): Manga {
